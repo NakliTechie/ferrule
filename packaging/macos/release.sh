@@ -53,8 +53,13 @@ submit() {
 
 	# app-dist zips and removes the bundle; unpack it again, because notarization needs the
 	# bundle and `finish` staples the bundle rather than the zip.
+	#
+	# ditto, not unzip: unzip turns the archive's metadata into ._AppleDouble files inside
+	# the bundle, and every one of them is a resource the signature did not seal, so
+	# Gatekeeper refuses the app with "a sealed resource is missing or invalid" after a
+	# staple that otherwise succeeded.
 	rm -rf "$APP"
-	( cd dist && unzip -qq "$(basename "$APP_ZIP")" )
+	( cd dist && ditto -x -k "$(basename "$APP_ZIP")" . )
 
 	HASH="$(cdhash)" || exit 1
 
@@ -74,11 +79,14 @@ submit() {
 	ID="$(awk '/^ *id: /{print $2; exit}' "$LOG")"
 	[ -n "$ID" ] || { echo "release: Apple returned no submission id; read $LOG" >&2; exit 1; }
 
+	# Quoted, because the identity carries the team id in parentheses and `finish` reads this
+	# file with `.` — unquoted, the shell tries to run a subshell and the finish step dies
+	# after Apple has already accepted the build.
 	cat > "$RECORD" <<EOF
-SUBMITTED_VERSION=$VERSION
-SUBMITTED_CDHASH=$HASH
-SUBMITTED_IDENTITY=$IDENTITY
-SUBMISSION_ID=$ID
+SUBMITTED_VERSION='$VERSION'
+SUBMITTED_CDHASH='$HASH'
+SUBMITTED_IDENTITY='$IDENTITY'
+SUBMISSION_ID='$ID'
 EOF
 	echo "release: recorded submission $ID in $RECORD"
 
