@@ -12,9 +12,11 @@ name: release
 # that cannot pass `make check`; and the Homebrew formula and cask are still rendered and
 # committed automatically, now triggered by the published release rather than by the tag.
 #
-# Putting the signing key into repository secrets would bring the build back here. That is
-# a decision about where a code-signing key may live, not a convenience, so it is Chirag's
-# to make rather than a default to drift into.
+# Putting the signing key into repository secrets would bring the build back here. Chirag
+# decided on 2026-11-29 not to: releases are built, signed and notarized on his Mac, and
+# the signing and notary keys stay off GitHub. So this file is the whole of what CI does
+# for a release, and a future change that adds signing here is reversing a decision rather
+# than filling a gap.
 
 on:
   push:
