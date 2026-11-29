@@ -7,7 +7,12 @@ VERSION ?= dev
 LDFLAGS := -s -w -X main.Version=$(VERSION)
 TARGETS := darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/amd64
 
-.PHONY: build check test vet fmt dist clean run demo demo-smoke sync-llms app bundle app-dist brew
+# Code signing. Empty means ad-hoc, which is what a development build wants. `make release`
+# sets it to the Developer ID; nothing else needs it, so a contributor's build is unchanged.
+SIGN_IDENTITY ?=
+NOTARY_PROFILE ?= apple-personal-notary
+
+.PHONY: build check test vet fmt dist clean run demo demo-smoke sync-llms app bundle app-dist brew release release-finish
 
 build: sync-llms
 	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/ferrule
@@ -45,6 +50,11 @@ demo:
 	go run ./cmd/ferrule-demo
 
 # One statically-linked binary per target, no cgo, no runtime dependencies.
+#
+# The two macOS binaries are signed when SIGN_IDENTITY is set. A raw Mach-O cannot carry a
+# stapled notarization ticket, so these rely on Gatekeeper's online check; they are signed
+# and submitted anyway, because a signature is what that check reads. Homebrew fetches them
+# with curl, which never applies the quarantine flag, so its users see nothing either way.
 dist: sync-llms
 	@rm -rf dist && mkdir -p dist
 	@for t in $(TARGETS); do \
@@ -52,6 +62,13 @@ dist: sync-llms
 	  echo "  $$os/$$arch"; \
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" \
 	    -o dist/$(BINARY)-$$os-$$arch$$ext ./cmd/ferrule || exit 1; \
+	  if [ -n "$(SIGN_IDENTITY)" ] && [ "$$os" = darwin ]; then \
+	    codesign --force --sign "$(SIGN_IDENTITY)" --timestamp --options runtime \
+	      --entitlements packaging/macos/entitlements.plist \
+	      dist/$(BINARY)-$$os-$$arch || exit 1; \
+	    codesign --verify --strict dist/$(BINARY)-$$os-$$arch || exit 1; \
+	    echo "    signed"; \
+	  fi; \
 	done
 	@cd dist && shasum -a 256 * > SHA256SUMS && cat SHA256SUMS
 
@@ -68,31 +85,49 @@ dist: sync-llms
 #
 # The app's main executable IS the binary. A launcher script there left macOS unable to
 # see any architecture at all.
+#
+# The bundling moved into packaging/macos/bundle.sh. It used to be a `bundle` recipe that
+# app-dist called with $(MAKE), and `make -n app-dist` executes such a line instead of
+# printing it. A dry run that builds is bad; a dry run inside a release recipe could have
+# uploaded. A script has no such rule.
 app-dist:
 	@mkdir -p dist
 	@CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" \
 	  -o dist/.ferrule-arm64 ./cmd/ferrule
-	@$(MAKE) --no-print-directory bundle BINARY_FOR_APP=dist/.ferrule-arm64
+	@bash packaging/macos/bundle.sh dist/.ferrule-arm64 "$(VERSION)" "$(SIGN_IDENTITY)"
 	@rm -f dist/.ferrule-arm64
-	@cd dist && zip -qry Ferrule-macos.zip Ferrule.app -x '*.DS_Store'
+	@# ditto, not zip: it preserves the symlinks and metadata a signed bundle needs, and a
+	@# zip(1) archive of a signed .app can fail validation after a round trip.
+	@cd dist && rm -f Ferrule-macos.zip && ditto -c -k --keepParent Ferrule.app Ferrule-macos.zip
 	@rm -rf dist/Ferrule.app
 	@echo "  dist/Ferrule-macos.zip"
 
 # bundle assembles Ferrule.app around BINARY_FOR_APP (default: the host build).
 bundle:
-	@rm -rf dist/Ferrule.app
-	@mkdir -p dist/Ferrule.app/Contents/MacOS dist/Ferrule.app/Contents/Resources
-	@sed 's/__VERSION__/$(VERSION)/g' packaging/Info.plist > dist/Ferrule.app/Contents/Info.plist
-	@cp packaging/Ferrule.icns dist/Ferrule.app/Contents/Resources/Ferrule.icns
-	@cp $(or $(BINARY_FOR_APP),$(BINARY)) dist/Ferrule.app/Contents/MacOS/Ferrule
-	@chmod +x dist/Ferrule.app/Contents/MacOS/Ferrule
-	@printf 'APPL????' > dist/Ferrule.app/Contents/PkgInfo
-	@# Extended attributes become ._ sidecar files in a zip, which is litter in a
-	@# download and noise for anyone unpacking it on Linux.
-	@xattr -cr dist/Ferrule.app 2>/dev/null || true
+	@mkdir -p dist
+	@bash packaging/macos/bundle.sh $(or $(BINARY_FOR_APP),$(BINARY)) "$(VERSION)" "$(SIGN_IDENTITY)"
 
 app: build bundle
 	@echo "dist/Ferrule.app — drag it to Applications, or double-click it where it is."
+
+# A signed, notarized release, built on this Mac because the Developer ID private key is in
+# its keychain. CI still runs `make check` against the tag, so the gate did not move.
+#
+#   make release VERSION=v1.3.0          build, sign, submit to Apple, wait
+#   make release-finish VERSION=v1.3.0   staple, re-zip, checksum, once Apple accepts
+#
+# Then publish with `gh release create` and let the tap workflow render the formula.
+release:
+	@test "$(VERSION)" != dev || (echo "make release VERSION=vX.Y.Z"; exit 1)
+	@test -n "$(SIGN_IDENTITY)" || (echo "make release needs SIGN_IDENTITY=\"Developer ID Application: ...\""; exit 1)
+	@FERRULE_VERSION="$(VERSION)" FERRULE_SIGN_IDENTITY="$(SIGN_IDENTITY)" \
+	  FERRULE_NOTARY_PROFILE="$(NOTARY_PROFILE)" bash packaging/macos/release.sh submit
+
+release-finish:
+	@test "$(VERSION)" != dev || (echo "make release-finish VERSION=vX.Y.Z"; exit 1)
+	@test -n "$(SIGN_IDENTITY)" || (echo "make release-finish needs SIGN_IDENTITY=\"Developer ID Application: ...\""; exit 1)
+	@FERRULE_VERSION="$(VERSION)" FERRULE_SIGN_IDENTITY="$(SIGN_IDENTITY)" \
+	  FERRULE_NOTARY_PROFILE="$(NOTARY_PROFILE)" bash packaging/macos/release.sh finish
 
 # `make demo` is the on-ramp the README offers to anyone who does not want to paste a key
 # on first contact, and nothing was compiling it into a run. A vault change that refused

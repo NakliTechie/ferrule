@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the hardened runtime. Deliberately empty.
+
+  The hardened runtime closes a set of doors by default, and an entitlement reopens one.
+  Ferrule needs none of them, which was checked rather than assumed:
+
+    JIT and unsigned executable memory  — no JIT; CGO is off, so no library brings one in.
+    disable-library-validation          — nothing is dlopen'd; the binary is static.
+    allow-dyld-environment-variables    — nothing reads DYLD_*.
+    microphone, camera, address book    — none of those APIs appear in the source.
+    Apple Events                        — `ferrule open` opens a URL with /usr/bin/open,
+                                          which is a child process, not an Apple Event.
+
+  Spawning a child process (launchctl, open) needs no entitlement under the hardened
+  runtime. Network access needs none either: that is a sandbox restriction, and a
+  Developer ID app is not sandboxed.
+
+  If a future change adds any of the above, add the entitlement here and say why in this
+  comment, because an entitlement is a door and the next reader deserves the reason.
+-->
+<plist version="1.0">
+<dict/>
+</plist>

@@ -5,6 +5,21 @@ All notable changes to Ferrule are recorded here. The format follows
 [Semantic Versioning](https://semver.org/). The version is the git tag; there is no
 manifest to bump.
 
+## [1.3.0] — 2026-11-29
+
+### Changed
+- `Ferrule.app` and both macOS command-line binaries are signed with a Developer ID,
+  notarised by Apple and, in the app's case, stapled. The app opens with a double-click:
+  no right-click, no quarantine step, and macOS names the developer. The Homebrew cask
+  drops its `postflight_steps` and its "not notarised" caveat.
+- Releases are built and published from a Mac rather than by the release workflow,
+  because the signing key lives in that Mac's keychain and not in repository secrets.
+  CI still runs `make check` against the tag, and still renders and commits the Homebrew
+  formula and cask, now when the release is published rather than when the tag is pushed.
+- `make app-dist` no longer calls `$(MAKE)` inside a recipe. `make -n` executes such a
+  line instead of printing it, which made a dry run build, and would have made a dry run
+  of a release upload. Bundling moved to `packaging/macos/bundle.sh`.
+
 ## [1.2.1] — 2026-10-22
 
 ### Security
@@ -64,6 +79,7 @@ manifest to bump.
 
 First release. One binary; macOS (Apple Silicon app + Intel binary), Linux, Windows.
 
+[1.3.0]: https://github.com/NakliTechie/ferrule/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/NakliTechie/ferrule/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/NakliTechie/ferrule/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/NakliTechie/ferrule/compare/v1.0.1...v1.1.0

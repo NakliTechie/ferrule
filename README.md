@@ -22,7 +22,7 @@
 
 | | |
 |---|---|
-| **macOS** | `brew install --cask NakliTechie/tap/ferrule` — or download **[Ferrule-macos.zip](../../releases/latest)** and drag it to Applications. Not notarised: first open is right-click → Open. |
+| **macOS** | `brew install --cask NakliTechie/tap/ferrule` — or download **[Ferrule-macos.zip](../../releases/latest)** and drag it to Applications. Signed and notarised, so it opens with a double-click. |
 | **CLI** (macOS, Linux) | `brew install NakliTechie/tap/ferrule` — or `curl -fsSL https://raw.githubusercontent.com/NakliTechie/ferrule/main/install.sh \| sh` |
 | **Windows** | `ferrule-windows-amd64.exe` from the [latest release](../../releases/latest). |
 | **Go** | `go install github.com/NakliTechie/ferrule/cmd/ferrule@latest` |
@@ -109,7 +109,9 @@ make dist      # all five targets, CGO off
 ```
 
 `make check` refuses a skipped test as well as a failing one. Verified end to end on
-macOS, Linux and Windows. Nothing is signed or notarised; Intel Macs get the
+macOS, Linux and Windows. The macOS app and both macOS binaries are signed with a
+Developer ID and notarised by Apple; check yours with
+`codesign -dv --verbose=4 /Applications/Ferrule.app`. Intel Macs get the
 `ferrule-darwin-amd64` binary rather than the app.
 
 ## License
